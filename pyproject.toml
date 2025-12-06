@@ -4,7 +4,9 @@ version = "0.1.0"
 description = "Add your description here"
 requires-python = ">=3.10"
 dependencies = [
- "mediapipe>=0.10.21",
+ # Use Raspberry Pi build when on ARM; otherwise use standard mediapipe
+ "mediapipe-rpi>=0.10.21; platform_machine == \"armv6l\" or platform_machine == \"armv7l\" or platform_machine == \"armv8l\" or platform_machine == \"aarch64\"",
+ "mediapipe>=0.10.21; platform_machine != \"armv6l\" and platform_machine != \"armv7l\" and platform_machine != \"armv8l\" and platform_machine != \"aarch64\"",
  "numpy",
  "opencv-contrib-python>=4.11.0.86",
  "opencv-python>=4.11.0.86",
