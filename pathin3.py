@@ -3,8 +3,8 @@ import numpy as np
 import mediapipe as mp
 
 # --- Configuration ---
-LEFT_CAM_INDEX = 2
-RIGHT_CAM_INDEX = 4
+LEFT_CAM_INDEX = 0
+RIGHT_CAM_INDEX = 1
 
 WIDTH = 320
 HEIGHT = 240
