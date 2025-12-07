@@ -14,6 +14,13 @@ volatile bool stopRequested = false;
 String rxBuffer = "";
 bool motionInProgress = false;
 Servo dispenser;
+bool autoResumePending = false;
+unsigned long autoResumeAt = 0;
+unsigned long stopLockUntil = 0;
+
+bool stopLocked() {
+  return stopLockUntil != 0 && millis() < stopLockUntil;
+}
 
 // --- Drivetrain Geometry ---
 const float WHEEL_BASE = 43.0; // cm
@@ -182,12 +189,18 @@ void executeRelativeMove(float fDist, float rDeg, float moveSpeed) {
 }
 
 void emergencyStop() {
+  if (stopLocked()) {
+    Serial.println("STOP IGNORED (LOCK)");
+    return;
+  }
   threadLEFT.stop();
   threadRIGHT.stop();
   digitalWrite(ENABLE_PIN, HIGH); // disable drivers for safety
    digitalWrite(HALT_LED_PIN, HIGH); // indicate halt
   motionInProgress = false;
   Serial.println("STOPPED.");
+  autoResumePending = true;
+  autoResumeAt = millis() + 5000; // resume after 5s
 }
 
 void resumeDrive() {
@@ -197,12 +210,14 @@ void resumeDrive() {
   threadRIGHT.resume();
   digitalWrite(HALT_LED_PIN, LOW); // clear halt indicator
   motionInProgress = true;
+  autoResumePending = false;
+  stopLockUntil = millis() + 10000; // 10s lockout from stops after resume
   Serial.println("RESUMED.");
 }
 
 void triggerServo() {
   dispenser.write(90);
-  delay(300);
+  delay(5000); // hold open for 5 seconds
   dispenser.write(0);
   Serial.println("SERVO_DONE");
 }
@@ -224,6 +239,10 @@ void parseGcode(String line) {
  if (line.length() == 0) return;
 
 if (line.startsWith("STOP") || line.startsWith("S")) {
+  if (stopLocked()) {
+    Serial.println("STOP IGNORED (LOCK)");
+    return;
+  }
   emergencyStop();
   return;
 }
@@ -253,7 +272,6 @@ if (line.startsWith("RESUME") || line.startsWith("R")) {
 
  float targetSpeed = (comm == 0) ? SPEED_SLOW : SPEED_FAST;
  executeRelativeMove(valF, valR, targetSpeed);
- Serial.println("Done.");
 }
 
 void setup() {
@@ -288,7 +306,7 @@ void loop() {
   stringComplete = false;
  }
 
- // If a motion is active, continue stepping and watch for STOP
+ // If a motion is active, continue stepping and watch for STOP (unless locked)
  if (motionInProgress) {
    bool running = (threadLEFT.update() | threadRIGHT.update());
    if (!running) {
@@ -304,15 +322,22 @@ void loop() {
        rxBuffer = "";
        line.toUpperCase();
        line.trim();
-       if (line.startsWith("STOP") || line.startsWith("S")) {
+       if ((line.startsWith("STOP") || line.startsWith("S")) && !stopLocked()) {
          stopRequested = true;
+       } else if ((line.startsWith("STOP") || line.startsWith("S")) && stopLocked()) {
+         Serial.println("STOP IGNORED (LOCK)");
        }
      } else {
        rxBuffer += inChar;
      }
    }
-   if (stopRequested) {
+   if (stopRequested && !stopLocked()) {
      emergencyStop();
    }
+ }
+
+ // Auto resume after STOP
+ if (autoResumePending && millis() >= autoResumeAt) {
+   resumeDrive();
  }
 }

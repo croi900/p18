@@ -54,6 +54,8 @@ MENU_SIGNAL_FILE = Path("./menu_signal")  # interface can create/touch this to t
 ALARM_WAV = Path("/tmp/demo_alarm.wav")
 DISPENSE_FILE = Path("./dispense_signal")  # touched when user orders food
 GRACE_SECONDS = 10  # grace period after return command is sent
+AUTO_RESUME_DELAY = 5
+STOP_LOCK_DURATION = 10
 
 # Suppress noisy protobuf warnings without changing versions.
 warnings.filterwarnings(
@@ -209,6 +211,8 @@ def main():
     serial_buf = ""
     grace_until = None
     dispense_pending = False
+    auto_resume_at = None
+    stop_lock_until = None
     print("Stage=forward (outbound 60cm).")
     alarm = Alarm(ALARM_WAV)
 
@@ -274,8 +278,9 @@ def main():
                             cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 255, 255), 2)
 
         # Immediate response; no debounce to stop motors as fast as possible.
-        # Disable obstacle logic during wait_menu and grace period.
-        if current_stage in ("wait_menu", "grace"):
+        # Disable obstacle logic during wait_menu, grace period, or lockout.
+        lock_active = stop_lock_until is not None and time.time() < stop_lock_until
+        if current_stage in ("wait_menu", "grace") or lock_active:
             obstacle_state = False
         else:
             obstacle_state = obstacle_raw
@@ -312,7 +317,7 @@ def main():
             print(f"Serial read error: {exc}")
 
         # --- Obstacle handling ---
-        if obstacle_state and not stopped_by_obstacle and current_stage not in ("done", "wait_menu", "grace"):
+        if obstacle_state and not stopped_by_obstacle and current_stage not in ("done", "wait_menu", "grace") and not lock_active:
             try:
                 ser.write(STOP_COMMAND.encode("utf-8"))
                 ser.flush()
@@ -321,8 +326,10 @@ def main():
                 print(f"Failed to send STOP: {exc}")
             alarm.start()
             stopped_by_obstacle = True
+            auto_resume_at = time.time() + AUTO_RESUME_DELAY
+            stop_lock_until = auto_resume_at + STOP_LOCK_DURATION
 
-        if not obstacle_state and stopped_by_obstacle and current_stage not in ("done", "wait_menu", "grace"):
+        if not obstacle_state and stopped_by_obstacle and current_stage not in ("done", "wait_menu", "grace") and not lock_active:
             try:
                 ser.write(RESUME_COMMAND.encode("utf-8"))
                 ser.flush()
@@ -331,6 +338,21 @@ def main():
                 print(f"Failed to send RESUME: {exc}")
             alarm.stop()
             stopped_by_obstacle = False
+            stop_lock_until = time.time() + STOP_LOCK_DURATION
+            auto_resume_at = None
+
+        # Auto-resume failsafe
+        if stopped_by_obstacle and auto_resume_at and time.time() >= auto_resume_at:
+            try:
+                ser.write(RESUME_COMMAND.encode("utf-8"))
+                ser.flush()
+                print("Auto-resume after STOP.")
+            except SerialException as exc:
+                print(f"Failed to send auto RESUME: {exc}")
+            alarm.stop()
+            stopped_by_obstacle = False
+            auto_resume_at = None
+            stop_lock_until = time.time() + STOP_LOCK_DURATION
 
         # --- Menu trigger to start return trip ---
         if current_stage == "wait_menu" and not command_inflight and menu_selected():
