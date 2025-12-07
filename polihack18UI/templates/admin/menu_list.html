@@ -1,0 +1,35 @@
+{% extends "admin/layout.html" %}
+
+{% block content %}
+<div style="display: flex; justify-content: space-between; align-items: center;">
+    <h1>Menu for {{ restaurant.name }}</h1>
+    <div>
+        <a href="{{ url_for('admin_dashboard') }}" class="btn">Back to Restaurants</a>
+        <a href="{{ url_for('admin_new_item', restaurant_id=restaurant.id) }}" class="btn btn-success">+ Add Item</a>
+    </div>
+</div>
+
+<table>
+    <thead>
+        <tr>
+            <th>Emoji</th>
+            <th>Name</th>
+            <th>Price</th>
+            <th>Actions</th>
+        </tr>
+    </thead>
+    <tbody>
+        {% for item in items %}
+        <tr>
+            <td style="font-size: 24px;">{{ item.emoji }}</td>
+            <td>{{ item.name }}</td>
+            <td>{{ item.price }}</td>
+            <td class="actions">
+                <a href="{{ url_for('admin_delete_item', item_id=item.id) }}" class="btn btn-danger"
+                    onclick="return confirm('Delete this item?')">Delete</a>
+            </td>
+        </tr>
+        {% endfor %}
+    </tbody>
+</table>
+{% endblock %}

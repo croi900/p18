@@ -1,0 +1,34 @@
+{% extends "admin/layout.html" %}
+
+{% block content %}
+<div style="display: flex; justify-content: space-between; align-items: center;">
+    <h1>Restaurants</h1>
+    <a href="{{ url_for('admin_new_restaurant') }}" class="btn btn-success">+ Add Restaurant</a>
+</div>
+
+<table>
+    <thead>
+        <tr>
+            <th>ID</th>
+            <th>Image</th>
+            <th>Name</th>
+            <th>Actions</th>
+        </tr>
+    </thead>
+    <tbody>
+        {% for r in restaurants %}
+        <tr>
+            <td>{{ r.id }}</td>
+            <td><img src="{{ url_for('static', filename=r.img) }}" width="30" height="30" style="border-radius: 50%;">
+            </td>
+            <td>{{ r.name }}</td>
+            <td class="actions">
+                <a href="{{ url_for('admin_menu_list', restaurant_id=r.id) }}" class="btn btn-primary">Manage Menu</a>
+                <a href="{{ url_for('admin_delete_restaurant', id=r.id) }}" class="btn btn-danger"
+                    onclick="return confirm('Are you sure?')">Delete</a>
+            </td>
+        </tr>
+        {% endfor %}
+    </tbody>
+</table>
+{% endblock %}

@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="en">
+{% include 'virtual_keyboard.html' %}
+
+<head>
+    <meta charset="UTF-8">
+    <title>Admin Dashboard</title>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            background: #f4f4f9;
+            color: #333;
+            margin: 0;
+            padding: 0;
+        }
+
+        header {
+            background: #2c3e50;
+            color: white;
+            padding: 15px 20px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        header a {
+            color: white;
+            text-decoration: none;
+            font-weight: bold;
+        }
+
+        .container {
+            max-width: 1000px;
+            margin: 30px auto;
+            padding: 20px;
+            background: white;
+            border-radius: 8px;
+            box-shadow: 0 2px 5px rgba(0, 0, 0, 0.1);
+        }
+
+        h1 {
+            margin-top: 0;
+        }
+
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-top: 20px;
+        }
+
+        th,
+        td {
+            padding: 12px;
+            text-align: left;
+            border-bottom: 1px solid #ddd;
+        }
+
+        th {
+            background-color: #f8f9fa;
+        }
+
+        .btn {
+            padding: 8px 12px;
+            border-radius: 4px;
+            text-decoration: none;
+            font-size: 14px;
+            display: inline-block;
+            cursor: pointer;
+            border: none;
+        }
+
+        .btn-primary {
+            background: #3498db;
+            color: white;
+        }
+
+        .btn-danger {
+            background: #e74c3c;
+            color: white;
+        }
+
+        .btn-success {
+            background: #2ecc71;
+            color: white;
+        }
+
+        .actions {
+            display: flex;
+            gap: 10px;
+        }
+
+        form {
+            display: flex;
+            flex-direction: column;
+            gap: 15px;
+            max-width: 500px;
+        }
+
+        label {
+            font-weight: bold;
+        }
+
+        input {
+            padding: 10px;
+            border: 1px solid #ccc;
+            border-radius: 4px;
+        }
+    </style>
+</head>
+
+<body>
+    <header>
+        <div>Admin Dashboard</div>
+        <a href="/">View Site</a>
+    </header>
+    <div class="container">
+        {% block content %}{% endblock %}
+    </div>
+    <script>
+        // --- 5-BUTTON NAVIGATION LOGIC ---
+        document.addEventListener('DOMContentLoaded', () => {
+            const getFocusables = () => {
+                return Array.from(document.querySelectorAll('a, button, input, select, textarea, [tabindex]:not([tabindex="-1"])'))
+                    .filter(el => {
+                        return !el.disabled && el.offsetParent !== null; // Visible and enabled
+                    });
+            };
+
+            // Focus first element on load
+            const focusables = getFocusables();
+            if (focusables.length > 0) {
+                focusables[0].focus();
+            }
+
+            document.addEventListener('keydown', (e) => {
+                const current = document.activeElement;
+                const items = getFocusables();
+                const idx = items.indexOf(current);
+
+                if (idx === -1 && items.length > 0) {
+                    items[0].focus();
+                    return;
+                }
+
+                if (['ArrowDown', 'ArrowRight'].includes(e.key)) {
+                    e.preventDefault();
+                    const next = items[(idx + 1) % items.length];
+                    next.focus();
+                    next.scrollIntoView({ block: 'center', behavior: 'smooth' });
+                }
+                else if (['ArrowUp', 'ArrowLeft'].includes(e.key)) {
+                    e.preventDefault();
+                    const prev = items[(idx - 1 + items.length) % items.length];
+                    prev.focus();
+                    prev.scrollIntoView({ block: 'center', behavior: 'smooth' });
+                }
+                else if (e.key === 'Enter') {
+                    // If it's a link, button, or input, click it.
+                    if (['A', 'BUTTON', 'INPUT'].includes(current.tagName)) {
+                        current.click();
+                    }
+                }
+            });
+        });
+    </script>
+    <style>
+        /* High contrast focus for non-mouse users */
+        :focus {
+            outline: 4px solid #e74c3c !important;
+            box-shadow: 0 0 10px rgba(231, 76, 60, 0.8);
+            border-radius: 4px;
+        }
+    </style>
+</body>
+
+</html>

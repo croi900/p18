@@ -1,0 +1,386 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Vending Robot UI</title>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
+    <style>
+        /* --- RESET & BASICS --- */
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+
+        body {
+            font-family: 'Inter', sans-serif;
+            background: #121212;
+            /* Deep dark background */
+            color: #ffffff;
+            overflow: hidden;
+            height: 100vh;
+            display: flex;
+            flex-direction: row;
+            /* Side-by-side layout */
+        }
+
+        /* --- SIDEBAR (Restaurants) --- */
+        #sidebar {
+            width: 300px;
+            background: #1e1e1e;
+            display: flex;
+            flex-direction: column;
+            border-right: 1px solid #333;
+            box-shadow: 4px 0 15px rgba(0, 0, 0, 0.3);
+            z-index: 10;
+            padding: 20px 0;
+        }
+
+        .sidebar-header {
+            padding: 0 20px 20px;
+            font-size: 24px;
+            font-weight: 700;
+            color: #e74c3c;
+            border-bottom: 1px solid #333;
+            margin-bottom: 20px;
+            text-align: center;
+        }
+
+        .sidebar-list {
+            flex: 1;
+            overflow-y: auto;
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+            padding: 0 10px;
+        }
+
+        .nav-item {
+            padding: 20px;
+            border-radius: 12px;
+            font-size: 18px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.2s ease;
+            border: 2px solid transparent;
+            display: flex;
+            align-items: center;
+            gap: 15px;
+            background: #2c2c2c;
+            color: #aaa;
+        }
+
+        .sidebar-icon {
+            width: 40px;
+            height: 40px;
+            border-radius: 50%;
+            object-fit: cover;
+            border: 2px solid #333;
+        }
+
+        /* Active/Selected State */
+        .nav-item:focus,
+        .nav-item.active {
+            background: #e74c3c;
+            color: white;
+            transform: translateX(5px);
+            box-shadow: 0 4px 12px rgba(231, 76, 60, 0.4);
+            outline: none;
+            border-color: #ff7675;
+        }
+
+        /* --- MAIN CONTENT (Menu Grid) --- */
+        #main-content {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            background: #121212;
+            padding: 30px;
+            overflow: hidden;
+        }
+
+        #page-title {
+            font-size: 32px;
+            font-weight: 700;
+            margin-bottom: 30px;
+            color: white;
+        }
+
+        #food-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+            gap: 25px;
+            overflow-y: auto;
+            padding-bottom: 50px;
+            /* Space for scrolling */
+            padding-right: 10px;
+        }
+
+        /* Menu Item Card */
+        .menu-card {
+            background: #1e1e1e;
+            border-radius: 16px;
+            overflow: hidden;
+            display: flex;
+            flex-direction: column;
+            transition: all 0.2s ease;
+            cursor: pointer;
+            border: 2px solid transparent;
+            position: relative;
+        }
+
+        .menu-card-img {
+            height: 140px;
+            background: #333;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            color: #555;
+            font-size: 40px;
+        }
+
+        .menu-card-body {
+            padding: 15px;
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+        }
+
+        .menu-card-title {
+            font-size: 18px;
+            font-weight: 600;
+            margin-bottom: 8px;
+            color: white;
+        }
+
+        .menu-card-price {
+            font-size: 16px;
+            color: #e74c3c;
+            font-weight: 700;
+        }
+
+        /* Focus State for Grid Items */
+        .menu-card:focus {
+            transform: scale(1.05);
+            border-color: #e74c3c;
+            box-shadow: 0 8px 20px rgba(0, 0, 0, 0.5);
+            outline: none;
+            z-index: 5;
+        }
+
+        /* Scrollbar Styling */
+        ::-webkit-scrollbar {
+            width: 8px;
+        }
+
+        ::-webkit-scrollbar-track {
+            background: #121212;
+        }
+
+        ::-webkit-scrollbar-thumb {
+            background: #333;
+            border-radius: 4px;
+        }
+
+        ::-webkit-scrollbar-thumb:hover {
+            background: #555;
+        }
+    </style>
+</head>
+
+<body>
+
+    <!-- SIDEBAR -->
+    <div id="sidebar">
+        <div class="sidebar-header">FOMILĂ</div>
+        <div class="sidebar-list" id="restaurant-list">
+            <!-- Home Button -->
+            <div class="nav-item sidebar-item" id="btn-back" tabindex="0" onclick="window.location.href='/'"
+                style="background: #e74c3c; color: white; margin-bottom: 10px;">
+                <span style="font-size: 24px;">🏠</span>
+                <span>Home</span>
+            </div>
+
+            {% for r in restaurants %}
+            <div class="nav-item sidebar-item" tabindex="0" data-id="{{ r.id }}" data-name="{{ r.name }}"
+                onclick="selectRestaurant(this)">
+                <img src="{{ url_for('static', filename=r.img) }}" class="sidebar-icon" alt="{{ r.name }}">
+                <span>{{ r.name }}</span>
+            </div>
+            {% endfor %}
+        </div>
+    </div>
+
+    <!-- MAIN CONTENT -->
+    <div id="main-content">
+        <div id="page-title">Select a Restaurant</div>
+        <div id="food-grid">
+            <!-- Items injected by JS -->
+            <div style="color: #555; font-size: 20px;">Select a restaurant to view menu</div>
+        </div>
+    </div>
+
+    <script>
+        // --- STATE ---
+        let isSidebarActive = true;
+
+        // --- INITIALIZATION ---
+        document.addEventListener('DOMContentLoaded', () => {
+            const sidebarItems = document.querySelectorAll('.sidebar-item');
+            const homeButton = document.getElementById('btn-back');
+            if (homeButton) {
+                homeButton.focus();
+            } else if (sidebarItems.length > 0) {
+                // Select first restaurant by default if no home button
+                selectRestaurant(sidebarItems[0]);
+                sidebarItems[0].focus();
+            }
+        });
+
+        // --- LOAD MENU ---
+        function selectRestaurant(el) {
+            // If it's the back button, don't try to load menu
+            if (el.id === 'btn-back') return;
+
+            // Visual Selection
+            document.querySelectorAll('.sidebar-item').forEach(i => i.classList.remove('active'));
+            el.classList.add('active');
+
+            const rId = el.dataset.id;
+            const name = el.dataset.name;
+
+            document.getElementById('page-title').innerText = name;
+
+            // Fetch Menu
+            fetch(`/menu/${rId}`)
+                .then(res => res.json())
+                .then(items => {
+                    const grid = document.getElementById('food-grid');
+                    grid.innerHTML = ''; // Clear old
+
+                    items.forEach(item => {
+                        // Create Card
+                        const card = document.createElement('div');
+                        card.className = 'menu-card';
+                        card.tabIndex = 0; // Focusable
+                        card.onclick = () => alert("Dispensing: " + item.name);
+
+                        // Content
+                        card.innerHTML = `
+                            <div class="menu-card-img">${item.emoji}</div>
+                            <div class="menu-card-body">
+                                <div class="menu-card-title">${item.name}</div>
+                                <div class="menu-card-price">${item.price}</div>
+                            </div>
+                        `;
+                        grid.appendChild(card);
+                    });
+                });
+        }
+
+        // --- NAVIGATION ---
+        document.addEventListener('keydown', (e) => {
+            const sidebarItems = Array.from(document.querySelectorAll('.sidebar-item'));
+            const gridItems = Array.from(document.querySelectorAll('.menu-card'));
+
+            // Re-fetch current focus in case it was lost
+            if (!document.activeElement || document.activeElement === document.body) {
+                if (isSidebarActive && sidebarItems.length) sidebarItems[0].focus();
+                else if (!isSidebarActive && gridItems.length) gridItems[0].focus();
+                return;
+            }
+
+            const current = document.activeElement;
+
+            // 1. SIDEBAR NAVIGATION
+            if (isSidebarActive) {
+                const idx = sidebarItems.indexOf(current);
+
+                if (e.key === 'ArrowDown') {
+                    e.preventDefault();
+                    const next = sidebarItems[idx + 1];
+                    if (next) next.focus();
+                }
+                else if (e.key === 'ArrowUp') {
+                    e.preventDefault();
+                    const prev = sidebarItems[idx - 1];
+                    if (prev) prev.focus();
+                }
+                else if (e.key === 'Enter') {
+                    e.preventDefault();
+                    if (current.id === 'btn-back') {
+                        window.location.href = '/';
+                    } else {
+                        // Switch to Grid
+                        if (gridItems.length > 0) {
+                            isSidebarActive = false;
+                            gridItems[0].focus();
+                            selectRestaurant(current);
+                        } else {
+                            // If no grid items yet (first load), just select to load
+                            selectRestaurant(current);
+                            // Wait a bit for fetch then switch? 
+                            // For now, just load. User can press Right to switch once loaded.
+                        }
+                    }
+                }
+                else if (e.key === 'ArrowRight') {
+                    e.preventDefault();
+                    if (current.id !== 'btn-back') {
+                        if (gridItems.length > 0) {
+                            isSidebarActive = false;
+                            gridItems[0].focus();
+                            selectRestaurant(current);
+                        } else {
+                            selectRestaurant(current);
+                        }
+                    }
+                }
+            }
+            // 2. GRID NAVIGATION
+            else {
+                const idx = gridItems.indexOf(current);
+                const gridStyle = window.getComputedStyle(document.getElementById('food-grid'));
+                const colCount = gridStyle.gridTemplateColumns.split(' ').length;
+
+                if (e.key === 'ArrowRight') {
+                    e.preventDefault();
+                    const next = gridItems[idx + 1];
+                    if (next) next.focus();
+                }
+                else if (e.key === 'ArrowLeft') {
+                    e.preventDefault();
+                    // If at start of row (or first item), go back to sidebar
+                    if (idx % colCount === 0 || idx === 0) {
+                        isSidebarActive = true;
+                        // Find the currently active sidebar item to focus
+                        const activeSidebar = document.querySelector('.sidebar-item.active');
+                        if (activeSidebar) activeSidebar.focus();
+                        else sidebarItems[0].focus();
+                    } else {
+                        const prev = gridItems[idx - 1];
+                        if (prev) prev.focus();
+                    }
+                }
+                else if (e.key === 'ArrowDown') {
+                    e.preventDefault();
+                    const next = gridItems[idx + colCount];
+                    if (next) next.focus();
+                }
+                else if (e.key === 'ArrowUp') {
+                    e.preventDefault();
+                    const prev = gridItems[idx - colCount];
+                    if (prev) prev.focus();
+                }
+                else if (e.key === 'Enter') {
+                    current.click();
+                }
+            }
+        });
+    </script>
+</body>
+
+</html>

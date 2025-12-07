@@ -1,0 +1,18 @@
+{% extends "admin/layout.html" %}
+
+{% block content %}
+<h1>Add Menu Item</h1>
+<form method="POST">
+    <label>Name</label>
+    <input type="text" name="name" required>
+
+    <label>Emoji</label>
+    <input type="text" name="emoji" placeholder="e.g., 🍔" required>
+
+    <label>Price</label>
+    <input type="text" name="price" placeholder="e.g., $9.99" required>
+
+    <button type="submit" class="btn btn-success">Save</button>
+    <a href="{{ url_for('admin_menu_list', restaurant_id=restaurant_id) }}" class="btn">Cancel</a>
+</form>
+{% endblock %}

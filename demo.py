@@ -1,8 +1,11 @@
 #!/usr/bin/env python3
 """
-Demo: start the robot with a forward move (F150) over serial, monitor camera 0
-for a human obstacle, stop the robot and beep when something is detected in the
-center band closer than ~1.5 m. Also writes shared state to ./obstace (true/false).
+Demo sequence:
+1) Move forward 60 cm.
+2) Wait for a menu-selection signal from the local interface.
+3) Move backward 60 cm.
+At all times: monitor camera 0 for humans; send STOP immediately on detection,
+alarm while blocked, send RESUME when clear. Shared state written to ./obstace.
 """
 
 from __future__ import annotations
@@ -24,7 +27,8 @@ from serial import Serial, SerialException  # type: ignore
 # --- Serial configuration ---
 SERIAL_PORTS = ["/dev/ttyACM0", "/dev/ttyUSB0"]
 BAUD_RATE = 9600
-MOVE_COMMAND = "G1 F80\n"
+FORWARD_CMD = "G1 F60\n"
+BACKWARD_CMD = "G1 F-60\n"
 STOP_COMMAND = "STOP\n"
 RESUME_COMMAND = "RESUME\n"
 
@@ -46,6 +50,7 @@ BAND_INTERSECT_RATIO = 0.25
 DISTANCE_THRESHOLD_CM = 150
 DEBOUNCE_FRAMES = 0  # immediate reaction
 STATE_FILE = Path("./obstace")
+MENU_SIGNAL_FILE = Path("./menu_signal")  # interface can create/touch this to trigger return trip
 ALARM_WAV = Path("/tmp/demo_alarm.wav")
 
 # Suppress noisy protobuf warnings without changing versions.
@@ -126,6 +131,11 @@ def write_state(value: bool) -> None:
         pass
 
 
+def menu_selected() -> bool:
+    """Return True when the interface has signaled (by touching menu_signal file)."""
+    return MENU_SIGNAL_FILE.exists()
+
+
 def preprocess(frame):
     if frame is None:
         return None
@@ -173,20 +183,27 @@ def open_serial():
 def main():
     ensure_alarm_wav()
     ser = open_serial()
+    # Clear stale menu signal from previous run
+    if MENU_SIGNAL_FILE.exists():
+        try:
+            MENU_SIGNAL_FILE.unlink()
+        except OSError:
+            pass
 
-    # Kick off motion
-    ser.write(MOVE_COMMAND.encode("utf-8"))
+    # Kick off initial forward motion
+    ser.write(FORWARD_CMD.encode("utf-8"))
     ser.flush()
-    print(f"Sent move: {MOVE_COMMAND.strip()}")
+    print(f"Sent forward move: {FORWARD_CMD.strip()}")
 
     cap = cv2.VideoCapture(CAM_INDEX)
     cap.set(cv2.CAP_PROP_FRAME_WIDTH, WIDTH)
     cap.set(cv2.CAP_PROP_FRAME_HEIGHT, HEIGHT)
 
     obstacle_state = False
-    debounce_count = 0
-    sent_stop = False
-    pending_resume = False
+    stopped_by_obstacle = False
+    command_inflight = True
+    current_stage = "forward"  # forward -> wait_menu -> backward -> done
+    serial_buf = ""
     alarm = Alarm(ALARM_WAV)
 
     print("Monitoring for obstacles... Press 'q' to quit.")
@@ -252,10 +269,27 @@ def main():
 
         # Immediate response; no debounce to stop motors as fast as possible.
         obstacle_state = obstacle_raw
-
         write_state(obstacle_state)
 
-        if obstacle_state and not sent_stop:
+        # --- Serial polling for completion ---
+        try:
+            incoming = ser.read(ser.in_waiting or 0)
+            if incoming:
+                serial_buf += incoming.decode(errors="ignore")
+                if "Done." in serial_buf:
+                    serial_buf = ""  # reset buffer after completion
+                    command_inflight = False
+                    if current_stage == "forward":
+                        current_stage = "wait_menu"
+                        print("Forward move complete. Waiting for menu signal...")
+                    elif current_stage == "backward":
+                        current_stage = "done"
+                        print("Backward move complete.")
+        except SerialException as exc:
+            print(f"Serial read error: {exc}")
+
+        # --- Obstacle handling ---
+        if obstacle_state and not stopped_by_obstacle and current_stage != "done":
             try:
                 ser.write(STOP_COMMAND.encode("utf-8"))
                 ser.flush()
@@ -263,10 +297,9 @@ def main():
             except SerialException as exc:
                 print(f"Failed to send STOP: {exc}")
             alarm.start()
-            sent_stop = True
-            pending_resume = True
+            stopped_by_obstacle = True
 
-        if not obstacle_state and pending_resume:
+        if not obstacle_state and stopped_by_obstacle and current_stage != "done":
             try:
                 ser.write(RESUME_COMMAND.encode("utf-8"))
                 ser.flush()
@@ -274,14 +307,26 @@ def main():
             except SerialException as exc:
                 print(f"Failed to send RESUME: {exc}")
             alarm.stop()
-            pending_resume = False
-            sent_stop = False
+            stopped_by_obstacle = False
+
+        # --- Menu trigger to start return trip ---
+        if current_stage == "wait_menu" and not command_inflight and menu_selected():
+            try:
+                ser.write(BACKWARD_CMD.encode("utf-8"))
+                ser.flush()
+                command_inflight = True
+                current_stage = "backward"
+                print(f"Menu selected. Sent backward move: {BACKWARD_CMD.strip()}")
+            except SerialException as exc:
+                print(f"Failed to send backward move: {exc}")
 
         cv2.rectangle(display_frame, (cx_min, cy_min), (cx_max, cy_max), (255, 255, 0), 1)
         if obstacle_state:
             cv2.putText(display_frame, "OBSTACLE", (10, 20), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 0, 255), 2)
         else:
             cv2.putText(display_frame, "CLEAR", (10, 20), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 255, 0), 2)
+        cv2.putText(display_frame, f"Stage: {current_stage}", (10, 40),
+                    cv2.FONT_HERSHEY_SIMPLEX, 0.6, (200, 200, 0), 2)
 
         cv2.imshow("Demo Obstacle Monitor", display_frame)
 
