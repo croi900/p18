@@ -6,6 +6,7 @@ const int LEFT_DIR_PIN = 5;
 const int RIGHT_STEP_PIN = 3;
 const int RIGHT_DIR_PIN = 6;
 const int ENABLE_PIN = 8;
+const int HALT_LED_PIN = 13; // on-board LED pin, also exposed on CNC shield header
 
 // --- Drivetrain Geometry ---
 const float WHEEL_BASE = 43.0; // cm
@@ -113,6 +114,17 @@ class StepperThread {
  }
 
  long getCurrentPosition() { return currentPosition; }
+
+ void stop() {
+   targetPosition = currentPosition;
+   isRunning = false;
+ }
+
+ void resume() {
+   if (currentPosition != targetPosition) {
+     isRunning = true;
+   }
+ }
 };
 
 // --- Instantiation ---
@@ -121,6 +133,9 @@ StepperThread threadRIGHT(RIGHT_STEP_PIN, RIGHT_DIR_PIN, 1);
 
 // --- Movement Logic ---
 void executeRelativeMove(float fDist, float rDeg, float moveSpeed) {
+  // Ensure drivers are enabled before moving
+  digitalWrite(ENABLE_PIN, LOW);
+  digitalWrite(HALT_LED_PIN, LOW); // clear halt indicator when moving
   
   float rotationRadians = rDeg * (PI / 180.0);
   // Calculate arc length for rotation
@@ -159,6 +174,22 @@ void executeRelativeMove(float fDist, float rDeg, float moveSpeed) {
   while (threadLEFT.update() | threadRIGHT.update()) { }
 }
 
+void emergencyStop() {
+  threadLEFT.stop();
+  threadRIGHT.stop();
+  digitalWrite(ENABLE_PIN, HIGH); // disable drivers for safety
+   digitalWrite(HALT_LED_PIN, HIGH); // indicate halt
+  Serial.println("STOPPED.");
+}
+
+void resumeDrive() {
+  digitalWrite(ENABLE_PIN, LOW); // re-enable drivers
+  threadLEFT.resume();
+  threadRIGHT.resume();
+  digitalWrite(HALT_LED_PIN, LOW); // clear halt indicator
+  Serial.println("RESUMED.");
+}
+
 // --- G-Code Parsing ---
 float getValue(String line, char key, float defaultValue) {
  int index = line.indexOf(key);
@@ -175,11 +206,20 @@ void parseGcode(String line) {
  line.trim();
  if (line.length() == 0) return;
 
+ if (line.startsWith("STOP") || line.startsWith("S")) {
+   emergencyStop();
+   return;
+ }
+ if (line.startsWith("RESUME") || line.startsWith("R")) {
+    resumeDrive();
+    return;
+ }
+
  int comm = -1;
- if (line.startsWith("G0")) comm = 0;      
- else if (line.startsWith("G1")) comm = 1; 
+ if (line.startsWith("G0")) comm = 0;
+ else if (line.startsWith("G1")) comm = 1;
  else {
-   Serial.println("Unsupported. Use G0 or G1.");
+   Serial.println("Unsupported. Use G0 or G1, STOP to halt, RESUME to re-enable.");
    return;
  }
 
@@ -198,6 +238,8 @@ void parseGcode(String line) {
 void setup() {
  Serial.begin(9600);
  pinMode(ENABLE_PIN, OUTPUT);
+ pinMode(HALT_LED_PIN, OUTPUT);
+ digitalWrite(HALT_LED_PIN, LOW);
  digitalWrite(ENABLE_PIN, LOW); 
 
  Serial.println("6-Wheel Tank Drive Ready (Calibrated).");
