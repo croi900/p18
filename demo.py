@@ -11,8 +11,11 @@ import math
 import sys
 import time
 import subprocess
+import threading
+import wave
 from pathlib import Path
 
+import numpy as np
 import cv2
 import mediapipe as mp
 from serial import Serial, SerialException  # type: ignore
@@ -42,55 +45,70 @@ BAND_INTERSECT_RATIO = 0.25
 DISTANCE_THRESHOLD_CM = 150
 DEBOUNCE_FRAMES = 5
 STATE_FILE = Path("./obstace")
+ALARM_WAV = Path("/tmp/demo_alarm.wav")
 
 # --- MediaPipe setup ---
 mp_pose = mp.solutions.pose
 pose = mp_pose.Pose(min_detection_confidence=0.5, min_tracking_confidence=0.5, model_complexity=0)
 
-# Simple continuous alarm controller
+def ensure_alarm_wav():
+    """Create a simple generated alarm tone wav if not present."""
+    if ALARM_WAV.exists():
+        return
+    rate = 16000
+    duration = 0.4
+    freq = 1000
+    t = np.linspace(0, duration, int(rate * duration), endpoint=False)
+    samples = (0.5 * np.sign(np.sin(2 * np.pi * freq * t)) * 32767).astype(np.int16)
+    with wave.open(str(ALARM_WAV), "wb") as wf:
+        wf.setnchannels(1)
+        wf.setsampwidth(2)
+        wf.setframerate(rate)
+        wf.writeframes(samples.tobytes())
+
+
+# Simple continuous alarm controller (loops the generated tone)
 class Alarm:
-    def __init__(self):
+    def __init__(self, wav_path: Path):
+        self._wav_path = wav_path
         self._playing = False
-        self._proc = None
+        self._thread = None
+
+    def _loop(self):
+        while self._playing:
+            try:
+                subprocess.run(["aplay", "-q", str(self._wav_path)],
+                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            except FileNotFoundError:
+                sys.stdout.write("\a")
+                sys.stdout.flush()
+                time.sleep(0.5)
 
     def start(self):
         if self._playing:
             return
-        for cmd in (
-            ["paplay", "/usr/share/sounds/freedesktop/stereo/alarm-clock-elapsed.oga", "--loop"],
-            ["aplay", "/usr/share/sounds/alsa/Front_Center.wav"],
-        ):
-            try:
-                self._proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-                self._playing = True
-                return
-            except FileNotFoundError:
-                continue
-        # fallback to terminal bell; repeat via simple flag
-        sys.stdout.write("\a")
-        sys.stdout.flush()
         self._playing = True
+        self._thread = threading.Thread(target=self._loop, daemon=True)
+        self._thread.start()
 
     def stop(self):
-        if self._proc is not None:
-            self._proc.terminate()
-            self._proc = None
+        if not self._playing:
+            return
         self._playing = False
+        if self._thread is not None:
+            self._thread.join(timeout=0.1)
+            self._thread = None
 
 
 def beep():
-    """Play a short alert; tries system sound first, falls back to terminal bell."""
-    for cmd in (
-        ["paplay", "/usr/share/sounds/freedesktop/stereo/message.oga"],
-        ["aplay", "/usr/share/sounds/alsa/Front_Center.wav"],
-    ):
-        try:
-            subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-            return
-        except FileNotFoundError:
-            continue
-    sys.stdout.write("\a")
-    sys.stdout.flush()
+    """Play a single generated alert tone."""
+    ensure_alarm_wav()
+    try:
+        subprocess.Popen(["aplay", "-q", str(ALARM_WAV)],
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except FileNotFoundError:
+        sys.stdout.write("\a")
+        sys.stdout.flush()
 
 
 def write_state(value: bool) -> None:
@@ -145,6 +163,7 @@ def open_serial():
 
 
 def main():
+    ensure_alarm_wav()
     ser = open_serial()
 
     # Kick off motion
@@ -160,7 +179,7 @@ def main():
     debounce_count = 0
     sent_stop = False
     pending_resume = False
-    alarm = Alarm()
+    alarm = Alarm(ALARM_WAV)
 
     print("Monitoring for obstacles... Press 'q' to quit.")
 
@@ -184,7 +203,8 @@ def main():
         cy_min, cy_max = 0, HEIGHT
 
         if results.pose_landmarks:
-            (x, y, w, h) = get_bbox_from_landmarks(results.pose_landmarks.landmark, WIDTH, HEIGHT)
+            landmarks = results.pose_landmarks.landmark
+            (x, y, w, h) = get_bbox_from_landmarks(landmarks, WIDTH, HEIGHT)
             cv2.rectangle(display_frame, (x, y), (x + w, y + h), (255, 165, 0), 2)
 
             bx0, by0, bx1, by1 = x, y, x + w, y + h
@@ -201,8 +221,9 @@ def main():
             if h > 0:
                 approx_distance = (KNOWN_HEIGHT_CM * FOCAL_PIX) / h
             # Require stronger confidence (use visibility of key landmarks as proxy)
-            # Using nose visibility as a simple confidence heuristic
-            detection_conf = results.pose_landmarks.landmark[0].visibility if results.pose_landmarks.landmark else 0.0
+            key_idxs = [0, 11, 12, 23, 24]  # nose, shoulders, hips
+            vis = [landmarks[i].visibility for i in key_idxs if i < len(landmarks)]
+            detection_conf = max(vis) if vis else 0.0
 
             if detection_conf >= 0.75:
                 # Stop if the detected person intersects the robot footprint band,
@@ -258,9 +279,9 @@ def main():
 
         cv2.rectangle(display_frame, (cx_min, cy_min), (cx_max, cy_max), (255, 255, 0), 1)
         if obstacle_state:
-            cv2.putText(display_frame, "OBSTACLE AHEAD", (10, 20), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 0, 255), 2)
+            cv2.putText(display_frame, "OBSTACLE", (10, 20), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 0, 255), 2)
         else:
-            cv2.putText(display_frame, "CENTER CLEAR", (10, 20), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 255, 0), 2)
+            cv2.putText(display_frame, "CLEAR", (10, 20), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 255, 0), 2)
 
         cv2.imshow("Demo Obstacle Monitor", display_frame)
 
