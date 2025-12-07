@@ -1,4 +1,5 @@
 #include <math.h>
+#include <Servo.h>
 
 // --- Motor Pin Assignments ---
 const int LEFT_STEP_PIN = 2;
@@ -7,9 +8,12 @@ const int RIGHT_STEP_PIN = 3;
 const int RIGHT_DIR_PIN = 6;
 const int ENABLE_PIN = 8;
 const int HALT_LED_PIN = 13; // on-board LED pin, also exposed on CNC shield header
+const int SERVO_PIN = 11;
 
 volatile bool stopRequested = false;
 String rxBuffer = "";
+bool motionInProgress = false;
+Servo dispenser;
 
 // --- Drivetrain Geometry ---
 const float WHEEL_BASE = 43.0; // cm
@@ -174,28 +178,7 @@ void executeRelativeMove(float fDist, float rDeg, float moveSpeed) {
 
   threadLEFT.setTarget(targetStepsL, speedL, accelL, startL);
   threadRIGHT.setTarget(targetStepsR, speedR, accelR, startR);
-
-  while (threadLEFT.update() | threadRIGHT.update()) {
-    // Poll for STOP while moving so we halt immediately.
-    while (Serial.available()) {
-      char inChar = (char)Serial.read();
-      if (inChar == '\n') {
-        String line = rxBuffer;
-        rxBuffer = "";
-        line.toUpperCase();
-        line.trim();
-        if (line.startsWith("STOP") || line.startsWith("S")) {
-          stopRequested = true;
-        }
-      } else {
-        rxBuffer += inChar;
-      }
-    }
-    if (stopRequested) {
-      emergencyStop();
-      return;
-    }
-  }
+  motionInProgress = true;
 }
 
 void emergencyStop() {
@@ -203,6 +186,7 @@ void emergencyStop() {
   threadRIGHT.stop();
   digitalWrite(ENABLE_PIN, HIGH); // disable drivers for safety
    digitalWrite(HALT_LED_PIN, HIGH); // indicate halt
+  motionInProgress = false;
   Serial.println("STOPPED.");
 }
 
@@ -212,7 +196,15 @@ void resumeDrive() {
   threadLEFT.resume();
   threadRIGHT.resume();
   digitalWrite(HALT_LED_PIN, LOW); // clear halt indicator
+  motionInProgress = true;
   Serial.println("RESUMED.");
+}
+
+void triggerServo() {
+  dispenser.write(90);
+  delay(300);
+  dispenser.write(0);
+  Serial.println("SERVO_DONE");
 }
 
 // --- G-Code Parsing ---
@@ -231,12 +223,16 @@ void parseGcode(String line) {
  line.trim();
  if (line.length() == 0) return;
 
- if (line.startsWith("STOP") || line.startsWith("S")) {
-   emergencyStop();
+if (line.startsWith("STOP") || line.startsWith("S")) {
+  emergencyStop();
+  return;
+}
+if (line.startsWith("RESUME") || line.startsWith("R")) {
+   resumeDrive();
    return;
- }
- if (line.startsWith("RESUME") || line.startsWith("R")) {
-    resumeDrive();
+}
+ if (line.startsWith("SERVO") || line.startsWith("D")) {
+    triggerServo();
     return;
  }
 
@@ -266,6 +262,8 @@ void setup() {
  pinMode(HALT_LED_PIN, OUTPUT);
  digitalWrite(HALT_LED_PIN, LOW);
  digitalWrite(ENABLE_PIN, LOW); 
+ dispenser.attach(SERVO_PIN);
+ dispenser.write(0);
 
  Serial.println("6-Wheel Tank Drive Ready (Calibrated).");
  Serial.println("F=Centimeters, R=Degrees");
@@ -285,8 +283,36 @@ void loop() {
  }
 
  if (stringComplete) {
-   parseGcode(inputString);
-   inputString = "";
-   stringComplete = false;
+  parseGcode(inputString);
+  inputString = "";
+  stringComplete = false;
+ }
+
+ // If a motion is active, continue stepping and watch for STOP
+ if (motionInProgress) {
+   bool running = (threadLEFT.update() | threadRIGHT.update());
+   if (!running) {
+     motionInProgress = false;
+     Serial.println("Done.");
+   }
+
+   // Poll for STOP while moving so we halt immediately.
+   while (Serial.available()) {
+     char inChar = (char)Serial.read();
+     if (inChar == '\n') {
+       String line = rxBuffer;
+       rxBuffer = "";
+       line.toUpperCase();
+       line.trim();
+       if (line.startsWith("STOP") || line.startsWith("S")) {
+         stopRequested = true;
+       }
+     } else {
+       rxBuffer += inChar;
+     }
+   }
+   if (stopRequested) {
+     emergencyStop();
+   }
  }
 }

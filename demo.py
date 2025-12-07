@@ -52,6 +52,7 @@ DEBOUNCE_FRAMES = 0  # immediate reaction
 STATE_FILE = Path("./obstace")
 MENU_SIGNAL_FILE = Path("./menu_signal")  # interface can create/touch this to trigger return trip
 ALARM_WAV = Path("/tmp/demo_alarm.wav")
+DISPENSE_FILE = Path("./dispense_signal")  # touched when user orders food
 GRACE_SECONDS = 10  # grace period after return command is sent
 
 # Suppress noisy protobuf warnings without changing versions.
@@ -207,6 +208,7 @@ def main():
     pending_backward = False
     serial_buf = ""
     grace_until = None
+    dispense_pending = False
     print("Stage=forward (outbound 60cm).")
     alarm = Alarm(ALARM_WAV)
 
@@ -278,6 +280,16 @@ def main():
         else:
             obstacle_state = obstacle_raw
         write_state(obstacle_state)
+
+        # User order -> trigger servo
+        if DISPENSE_FILE.exists():
+            try:
+                ser.write(b"SERVO\n")
+                ser.flush()
+                print("User order detected. Sent SERVO trigger.")
+                DISPENSE_FILE.unlink(missing_ok=True)
+            except Exception as exc:
+                print(f"Failed to send SERVO: {exc}")
 
         # --- Serial polling for completion ---
         try:

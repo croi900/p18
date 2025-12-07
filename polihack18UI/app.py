@@ -9,6 +9,7 @@ basedir = os.path.abspath(os.path.dirname(__file__))
 app.config['SQLALCHEMY_DATABASE_URI'] = 'sqlite:///' + os.path.join(basedir, 'vending.db')
 app.config['SQLALCHEMY_TRACK_MODIFICATIONS'] = False
 MENU_SIGNAL_PATH = os.path.abspath(os.path.join(basedir, '..', 'menu_signal'))
+DISPENSE_SIGNAL_PATH = os.path.abspath(os.path.join(basedir, '..', 'dispense_signal'))
 
 db = SQLAlchemy(app)
 
@@ -89,6 +90,15 @@ def get_menu(restaurant_id):
     items = MenuItem.query.filter_by(restaurant_id=restaurant_id).all()
     # Serialize for JSON
     return jsonify([{'name': i.name, 'emoji': i.emoji, 'price': i.price} for i in items])
+
+@app.route('/order_item', methods=['POST'])
+def order_item():
+    data = request.get_json(force=True, silent=True) or {}
+    try:
+        open(DISPENSE_SIGNAL_PATH, 'a').close()
+        return jsonify({'ok': True})
+    except OSError as e:
+        return jsonify({'ok': False, 'error': str(e)}), 500
 
 # --- ADMIN ROUTES ---
 

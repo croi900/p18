@@ -266,7 +266,11 @@
                         const card = document.createElement('div');
                         card.className = 'menu-card';
                         card.tabIndex = 0; // Focusable
-                        card.onclick = () => alert("Dispensing: " + item.name);
+                        card.onclick = () => {
+                            fetch('/order_item', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ item: item.name, restaurant: name }) })
+                                .then(() => alert("Dispensing: " + item.name))
+                                .catch(() => alert("Order failed"));
+                        };
 
                         // Content
                         card.innerHTML = `
