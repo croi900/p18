@@ -277,7 +277,7 @@
                             <div class="menu-card-img">${item.emoji}</div>
                             <div class="menu-card-body">
                                 <div class="menu-card-title">${item.name}</div>
-                                <div class="menu-card-price">${item.price}</div>
+                                <div class="menu-card-price">${item.price || 'N/A'}</div>
                             </div>
                         `;
                         grid.appendChild(card);

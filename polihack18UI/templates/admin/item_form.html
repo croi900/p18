@@ -10,7 +10,7 @@
     <input type="text" name="emoji" placeholder="e.g., 🍔" required>
 
     <label>Price</label>
-    <input type="text" name="price" placeholder="e.g., $9.99" required>
+    <input type="text" name="price" placeholder="e.g., $9.99 (defaults to $0.00 if empty)">
 
     <button type="submit" class="btn btn-success">Save</button>
     <a href="{{ url_for('admin_menu_list', restaurant_id=restaurant_id) }}" class="btn">Cancel</a>

@@ -89,7 +89,11 @@ def order():
 def get_menu(restaurant_id):
     items = MenuItem.query.filter_by(restaurant_id=restaurant_id).all()
     # Serialize for JSON
-    return jsonify([{'name': i.name, 'emoji': i.emoji, 'price': i.price} for i in items])
+    return jsonify([{
+        'name': i.name,
+        'emoji': i.emoji,
+        'price': i.price or "N/A"
+    } for i in items])
 
 @app.route('/order_item', methods=['POST'])
 def order_item():
@@ -141,7 +145,7 @@ def admin_new_item(restaurant_id):
     if request.method == 'POST':
         name = request.form['name']
         emoji = request.form['emoji']
-        price = request.form['price']
+        price = request.form['price'] or "$0.00"
         
         new_item = MenuItem(restaurant_id=restaurant_id, name=name, emoji=emoji, price=price)
         db.session.add(new_item)
