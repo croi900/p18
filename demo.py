@@ -35,8 +35,9 @@ VERTICAL_FOV_DEG = 50.0  # common USB cam FOV
 FOCAL_PIX = (HEIGHT / 2) / math.tan(math.radians(VERTICAL_FOV_DEG) / 2)
 
 LEFT_SCALE = 1.25
-BAND_LEFT = 0.30
-BAND_RIGHT = 0.70
+# Tighten the center band to ~25% of width (37.5% to 62.5%)
+BAND_LEFT = 0.375
+BAND_RIGHT = 0.625
 BAND_INTERSECT_RATIO = 0.25
 DISTANCE_THRESHOLD_CM = 150
 DEBOUNCE_FRAMES = 5
@@ -45,6 +46,36 @@ STATE_FILE = Path("./obstace")
 # --- MediaPipe setup ---
 mp_pose = mp.solutions.pose
 pose = mp_pose.Pose(min_detection_confidence=0.5, min_tracking_confidence=0.5, model_complexity=0)
+
+# Simple continuous alarm controller
+class Alarm:
+    def __init__(self):
+        self._playing = False
+        self._proc = None
+
+    def start(self):
+        if self._playing:
+            return
+        for cmd in (
+            ["paplay", "/usr/share/sounds/freedesktop/stereo/alarm-clock-elapsed.oga", "--loop"],
+            ["aplay", "/usr/share/sounds/alsa/Front_Center.wav"],
+        ):
+            try:
+                self._proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                self._playing = True
+                return
+            except FileNotFoundError:
+                continue
+        # fallback to terminal bell; repeat via simple flag
+        sys.stdout.write("\a")
+        sys.stdout.flush()
+        self._playing = True
+
+    def stop(self):
+        if self._proc is not None:
+            self._proc.terminate()
+            self._proc = None
+        self._playing = False
 
 
 def beep():
@@ -129,6 +160,7 @@ def main():
     debounce_count = 0
     sent_stop = False
     pending_resume = False
+    alarm = Alarm()
 
     print("Monitoring for obstacles... Press 'q' to quit.")
 
@@ -146,6 +178,7 @@ def main():
         display_frame = frame.copy()
         obstacle_raw = False
         approx_distance = None
+        detection_conf = 0.0
 
         cx_min, cx_max = int(WIDTH * BAND_LEFT), int(WIDTH * BAND_RIGHT)
         cy_min, cy_max = 0, HEIGHT
@@ -167,13 +200,17 @@ def main():
 
             if h > 0:
                 approx_distance = (KNOWN_HEIGHT_CM * FOCAL_PIX) / h
+            # Require stronger confidence (use visibility of key landmarks as proxy)
+            # Using nose visibility as a simple confidence heuristic
+            detection_conf = results.pose_landmarks.landmark[0].visibility if results.pose_landmarks.landmark else 0.0
 
-            # Stop if the detected person intersects the robot footprint band,
-            # or if they are well within the center band and close.
-            if intersects_robot:
-                obstacle_raw = True
-            elif in_center and approx_distance is not None and approx_distance < DISTANCE_THRESHOLD_CM:
-                obstacle_raw = True
+            if detection_conf >= 0.75:
+                # Stop if the detected person intersects the robot footprint band,
+                # or if they are well within the center band and close.
+                if intersects_robot:
+                    obstacle_raw = True
+                elif in_center and approx_distance is not None and approx_distance < DISTANCE_THRESHOLD_CM:
+                    obstacle_raw = True
 
             status_text = "OBSTACLE" if obstacle_raw else "clear"
             status_color = (0, 0, 255) if obstacle_raw else (0, 255, 0)
@@ -201,7 +238,7 @@ def main():
                 print("Obstacle detected. Sent STOP.")
             except SerialException as exc:
                 print(f"Failed to send STOP: {exc}")
-            beep()
+            alarm.start()
             sent_stop = True
             pending_resume = True
 
@@ -215,6 +252,7 @@ def main():
                 print("Clear. Sent RESUME and reissued move.")
             except SerialException as exc:
                 print(f"Failed to send RESUME/move: {exc}")
+            alarm.stop()
             pending_resume = False
             sent_stop = False
 
