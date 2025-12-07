@@ -19,7 +19,7 @@ from serial import Serial, SerialException  # type: ignore
 # --- Serial configuration ---
 SERIAL_PORTS = ["/dev/ttyACM0", "/dev/ttyUSB0"]
 BAUD_RATE = 9600
-MOVE_COMMAND = "G1 F150\n"
+MOVE_COMMAND = "G1 F80\n"
 STOP_COMMAND = "STOP\n"
 RESUME_COMMAND = "RESUME\n"
 
