@@ -204,6 +204,7 @@ def main():
     stopped_by_obstacle = False
     command_inflight = True
     current_stage = "forward"  # forward -> wait_menu -> grace -> backward -> done
+    pending_backward = False
     serial_buf = ""
     grace_until = None
     print("Stage=forward (outbound 60cm).")
@@ -318,20 +319,23 @@ def main():
 
         # --- Menu trigger to start return trip ---
         if current_stage == "wait_menu" and not command_inflight and menu_selected():
+            pending_backward = True
+            current_stage = "grace"
+            grace_until = time.time() + GRACE_SECONDS
+            print(f"Menu selected. Starting {GRACE_SECONDS}s grace (no obstacle checks). Backward move will start after grace.")
+
+        # --- End grace period; send backward command now ---
+        if current_stage == "grace" and grace_until is not None and time.time() >= grace_until and pending_backward:
             try:
                 ser.write(BACKWARD_CMD.encode("utf-8"))
                 ser.flush()
                 command_inflight = True
-                current_stage = "grace"
-                grace_until = time.time() + GRACE_SECONDS
-                print(f"Menu selected. Sent backward move: {BACKWARD_CMD.strip()}. Entering {GRACE_SECONDS}s grace (no obstacle checks).")
+                current_stage = "backward"
+                pending_backward = False
+                print(f"Grace over. Sent backward move: {BACKWARD_CMD.strip()}.")
             except SerialException as exc:
                 print(f"Failed to send backward move: {exc}")
-
-        # --- End grace period ---
-        if current_stage == "grace" and grace_until is not None and time.time() >= grace_until:
-            current_stage = "backward"
-            print("Grace period over. Resuming obstacle monitoring during backward move.")
+                # stay in grace to retry on next loop
 
         cv2.rectangle(display_frame, (cx_min, cy_min), (cx_max, cy_max), (255, 255, 0), 1)
         if obstacle_state:
