@@ -10,6 +10,7 @@ from __future__ import annotations
 import math
 import sys
 import time
+import subprocess
 from pathlib import Path
 
 import cv2
@@ -47,7 +48,16 @@ pose = mp_pose.Pose(min_detection_confidence=0.5, min_tracking_confidence=0.5, m
 
 
 def beep():
-    """Emit a simple terminal beep; replace with buzzer/Bluetooth integration later."""
+    """Play a short alert; tries system sound first, falls back to terminal bell."""
+    for cmd in (
+        ["paplay", "/usr/share/sounds/freedesktop/stereo/message.oga"],
+        ["aplay", "/usr/share/sounds/alsa/Front_Center.wav"],
+    ):
+        try:
+            subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            return
+        except FileNotFoundError:
+            continue
     sys.stdout.write("\a")
     sys.stdout.flush()
 
@@ -152,12 +162,17 @@ def main():
             inter_area = inter_w * inter_h
             box_area = w * h
             overlap = inter_area / box_area if box_area > 0 else 0
+            intersects_robot = inter_area > 0  # any contact with robot footprint band
             in_center = overlap >= BAND_INTERSECT_RATIO
 
             if h > 0:
                 approx_distance = (KNOWN_HEIGHT_CM * FOCAL_PIX) / h
 
-            if in_center and approx_distance is not None and approx_distance < DISTANCE_THRESHOLD_CM:
+            # Stop if the detected person intersects the robot footprint band,
+            # or if they are well within the center band and close.
+            if intersects_robot:
+                obstacle_raw = True
+            elif in_center and approx_distance is not None and approx_distance < DISTANCE_THRESHOLD_CM:
                 obstacle_raw = True
 
             status_text = "OBSTACLE" if obstacle_raw else "clear"
