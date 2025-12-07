@@ -8,6 +8,9 @@ const int RIGHT_DIR_PIN = 6;
 const int ENABLE_PIN = 8;
 const int HALT_LED_PIN = 13; // on-board LED pin, also exposed on CNC shield header
 
+volatile bool stopRequested = false;
+String rxBuffer = "";
+
 // --- Drivetrain Geometry ---
 const float WHEEL_BASE = 43.0; // cm
 
@@ -115,13 +118,13 @@ class StepperThread {
 
  long getCurrentPosition() { return currentPosition; }
 
- void stop() {
-   targetPosition = currentPosition;
-   isRunning = false;
- }
+  void stop() {
+    // Pause without losing target so we can resume later.
+    isRunning = false;
+  }
 
- void resume() {
-   if (currentPosition != targetPosition) {
+  void resume() {
+    if (currentPosition != targetPosition) {
      isRunning = true;
    }
  }
@@ -136,6 +139,7 @@ void executeRelativeMove(float fDist, float rDeg, float moveSpeed) {
   // Ensure drivers are enabled before moving
   digitalWrite(ENABLE_PIN, LOW);
   digitalWrite(HALT_LED_PIN, LOW); // clear halt indicator when moving
+  stopRequested = false;
   
   float rotationRadians = rDeg * (PI / 180.0);
   // Calculate arc length for rotation
@@ -171,7 +175,27 @@ void executeRelativeMove(float fDist, float rDeg, float moveSpeed) {
   threadLEFT.setTarget(targetStepsL, speedL, accelL, startL);
   threadRIGHT.setTarget(targetStepsR, speedR, accelR, startR);
 
-  while (threadLEFT.update() | threadRIGHT.update()) { }
+  while (threadLEFT.update() | threadRIGHT.update()) {
+    // Poll for STOP while moving so we halt immediately.
+    while (Serial.available()) {
+      char inChar = (char)Serial.read();
+      if (inChar == '\n') {
+        String line = rxBuffer;
+        rxBuffer = "";
+        line.toUpperCase();
+        line.trim();
+        if (line.startsWith("STOP") || line.startsWith("S")) {
+          stopRequested = true;
+        }
+      } else {
+        rxBuffer += inChar;
+      }
+    }
+    if (stopRequested) {
+      emergencyStop();
+      return;
+    }
+  }
 }
 
 void emergencyStop() {
@@ -184,6 +208,7 @@ void emergencyStop() {
 
 void resumeDrive() {
   digitalWrite(ENABLE_PIN, LOW); // re-enable drivers
+  stopRequested = false;
   threadLEFT.resume();
   threadRIGHT.resume();
   digitalWrite(HALT_LED_PIN, LOW); // clear halt indicator

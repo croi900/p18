@@ -13,6 +13,7 @@ import time
 import subprocess
 import threading
 import wave
+import warnings
 from pathlib import Path
 
 import numpy as np
@@ -46,6 +47,13 @@ DISTANCE_THRESHOLD_CM = 150
 DEBOUNCE_FRAMES = 0  # immediate reaction
 STATE_FILE = Path("./obstace")
 ALARM_WAV = Path("/tmp/demo_alarm.wav")
+
+# Suppress noisy protobuf warnings without changing versions.
+warnings.filterwarnings(
+    "ignore",
+    message="SymbolDatabase.GetPrototype\\(\\) is deprecated",
+    module="google.protobuf.symbol_database",
+)
 
 # --- MediaPipe setup ---
 mp_pose = mp.solutions.pose
@@ -262,12 +270,9 @@ def main():
             try:
                 ser.write(RESUME_COMMAND.encode("utf-8"))
                 ser.flush()
-                # Reissue the move to continue the halted action.
-                ser.write(MOVE_COMMAND.encode("utf-8"))
-                ser.flush()
-                print("Clear. Sent RESUME and reissued move.")
+                print("Clear. Sent RESUME.")
             except SerialException as exc:
-                print(f"Failed to send RESUME/move: {exc}")
+                print(f"Failed to send RESUME: {exc}")
             alarm.stop()
             pending_resume = False
             sent_stop = False
