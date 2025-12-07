@@ -43,9 +43,9 @@ VERTICAL_FOV_DEG = 50.0  # common USB cam FOV
 FOCAL_PIX = (HEIGHT / 2) / math.tan(math.radians(VERTICAL_FOV_DEG) / 2)
 
 LEFT_SCALE = 1.25
-# Tighten the center band to ~25% of width (37.5% to 62.5%)
-BAND_LEFT = 0.375
-BAND_RIGHT = 0.625
+# Tighten the center band further to ~12.5% of width (43.75% to 56.25%)
+BAND_LEFT = 0.4375
+BAND_RIGHT = 0.5625
 BAND_INTERSECT_RATIO = 0.25
 DISTANCE_THRESHOLD_CM = 150
 DEBOUNCE_FRAMES = 0  # immediate reaction
