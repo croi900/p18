@@ -288,8 +288,11 @@ def main():
                     serial_buf = ""  # reset buffer after completion
                     command_inflight = False
                     if current_stage == "forward":
-                        current_stage = "wait_menu"
-                        print("Forward move complete. Waiting for menu signal...")
+                        if obstacle_state or stopped_by_obstacle:
+                            print("Forward move done but obstacle present; waiting to clear before interface phase.")
+                        else:
+                            current_stage = "wait_menu"
+                            print("Forward move complete. Waiting for menu signal...")
                     elif current_stage == "backward":
                         current_stage = "done"
                         print("Backward move complete.")
@@ -301,7 +304,7 @@ def main():
             try:
                 ser.write(STOP_COMMAND.encode("utf-8"))
                 ser.flush()
-                print("Obstacle detected. Sent STOP.")
+                print(f"Obstacle detected during {current_stage}. Sent STOP.")
             except SerialException as exc:
                 print(f"Failed to send STOP: {exc}")
             alarm.start()
@@ -311,7 +314,7 @@ def main():
             try:
                 ser.write(RESUME_COMMAND.encode("utf-8"))
                 ser.flush()
-                print("Clear. Sent RESUME.")
+                print(f"Clear during {current_stage}. Sent RESUME.")
             except SerialException as exc:
                 print(f"Failed to send RESUME: {exc}")
             alarm.stop()
@@ -344,6 +347,10 @@ def main():
             cv2.putText(display_frame, "CLEAR", (10, 20), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 255, 0), 2)
         cv2.putText(display_frame, f"Stage: {current_stage}", (10, 40),
                     cv2.FONT_HERSHEY_SIMPLEX, 0.6, (200, 200, 0), 2)
+        if current_stage == "grace" and grace_until:
+            remaining = max(0, int(grace_until - time.time()))
+            cv2.putText(display_frame, f"Grace: {remaining}s", (10, 60),
+                        cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 200, 200), 2)
 
         cv2.imshow("Demo Obstacle Monitor", display_frame)
 
