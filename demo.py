@@ -43,7 +43,7 @@ BAND_LEFT = 0.375
 BAND_RIGHT = 0.625
 BAND_INTERSECT_RATIO = 0.25
 DISTANCE_THRESHOLD_CM = 150
-DEBOUNCE_FRAMES = 5
+DEBOUNCE_FRAMES = 0  # immediate reaction
 STATE_FILE = Path("./obstace")
 ALARM_WAV = Path("/tmp/demo_alarm.wav")
 
@@ -242,13 +242,8 @@ def main():
                 cv2.putText(display_frame, f"~{int(approx_distance)} cm", (x, y - 10),
                             cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 255, 255), 2)
 
-        if obstacle_raw != obstacle_state:
-            debounce_count += 1
-            if debounce_count >= DEBOUNCE_FRAMES:
-                obstacle_state = obstacle_raw
-                debounce_count = 0
-        else:
-            debounce_count = 0
+        # Immediate response; no debounce to stop motors as fast as possible.
+        obstacle_state = obstacle_raw
 
         write_state(obstacle_state)
 
