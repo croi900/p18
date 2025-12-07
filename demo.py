@@ -278,9 +278,9 @@ def main():
                             cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 255, 255), 2)
 
         # Immediate response; no debounce to stop motors as fast as possible.
-        # Disable obstacle logic during wait_menu, grace period, or lockout.
+        # Disable obstacle logic during wait_menu, grace period, lockout, or backward leg.
         lock_active = stop_lock_until is not None and time.time() < stop_lock_until
-        if current_stage in ("wait_menu", "grace") or lock_active:
+        if current_stage in ("wait_menu", "grace", "backward") or lock_active:
             obstacle_state = False
         else:
             obstacle_state = obstacle_raw
@@ -370,6 +370,13 @@ def main():
                 current_stage = "backward"
                 pending_backward = False
                 print(f"Grace over. Sent backward move: {BACKWARD_CMD.strip()}.")
+                # Trigger servo after grace when starting backward leg
+                try:
+                    ser.write(b"SERVO\n")
+                    ser.flush()
+                    print("Triggered SERVO at start of backward move.")
+                except SerialException as exc:
+                    print(f"Failed to send SERVO on backward start: {exc}")
             except SerialException as exc:
                 print(f"Failed to send backward move: {exc}")
                 # stay in grace to retry on next loop
