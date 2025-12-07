@@ -8,6 +8,7 @@ app = Flask(__name__)
 basedir = os.path.abspath(os.path.dirname(__file__))
 app.config['SQLALCHEMY_DATABASE_URI'] = 'sqlite:///' + os.path.join(basedir, 'vending.db')
 app.config['SQLALCHEMY_TRACK_MODIFICATIONS'] = False
+MENU_SIGNAL_PATH = os.path.abspath(os.path.join(basedir, '..', 'menu_signal'))
 
 db = SQLAlchemy(app)
 
@@ -135,6 +136,12 @@ def admin_new_item(restaurant_id):
         new_item = MenuItem(restaurant_id=restaurant_id, name=name, emoji=emoji, price=price)
         db.session.add(new_item)
         db.session.commit()
+        # Signal robot to start return leg when a menu item is added
+        try:
+            open(MENU_SIGNAL_PATH, 'a').close()
+            print(f"[signal] menu item added, touched {MENU_SIGNAL_PATH}")
+        except OSError as e:
+            print(f"[signal] failed to touch menu signal file: {e}")
         return redirect(url_for('admin_menu_list', restaurant_id=restaurant_id))
     return render_template('admin/item_form.html', restaurant_id=restaurant_id)
 
