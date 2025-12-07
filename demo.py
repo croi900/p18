@@ -52,6 +52,7 @@ DEBOUNCE_FRAMES = 0  # immediate reaction
 STATE_FILE = Path("./obstace")
 MENU_SIGNAL_FILE = Path("./menu_signal")  # interface can create/touch this to trigger return trip
 ALARM_WAV = Path("/tmp/demo_alarm.wav")
+GRACE_SECONDS = 10  # grace period after return command is sent
 
 # Suppress noisy protobuf warnings without changing versions.
 warnings.filterwarnings(
@@ -202,8 +203,10 @@ def main():
     obstacle_state = False
     stopped_by_obstacle = False
     command_inflight = True
-    current_stage = "forward"  # forward -> wait_menu -> backward -> done
+    current_stage = "forward"  # forward -> wait_menu -> grace -> backward -> done
     serial_buf = ""
+    grace_until = None
+    print("Stage=forward (outbound 60cm).")
     alarm = Alarm(ALARM_WAV)
 
     print("Monitoring for obstacles... Press 'q' to quit.")
@@ -268,7 +271,11 @@ def main():
                             cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 255, 255), 2)
 
         # Immediate response; no debounce to stop motors as fast as possible.
-        obstacle_state = obstacle_raw
+        # Disable obstacle logic during wait_menu and grace period.
+        if current_stage in ("wait_menu", "grace"):
+            obstacle_state = False
+        else:
+            obstacle_state = obstacle_raw
         write_state(obstacle_state)
 
         # --- Serial polling for completion ---
@@ -289,7 +296,7 @@ def main():
             print(f"Serial read error: {exc}")
 
         # --- Obstacle handling ---
-        if obstacle_state and not stopped_by_obstacle and current_stage != "done":
+        if obstacle_state and not stopped_by_obstacle and current_stage not in ("done", "wait_menu", "grace"):
             try:
                 ser.write(STOP_COMMAND.encode("utf-8"))
                 ser.flush()
@@ -299,7 +306,7 @@ def main():
             alarm.start()
             stopped_by_obstacle = True
 
-        if not obstacle_state and stopped_by_obstacle and current_stage != "done":
+        if not obstacle_state and stopped_by_obstacle and current_stage not in ("done", "wait_menu", "grace"):
             try:
                 ser.write(RESUME_COMMAND.encode("utf-8"))
                 ser.flush()
@@ -315,10 +322,16 @@ def main():
                 ser.write(BACKWARD_CMD.encode("utf-8"))
                 ser.flush()
                 command_inflight = True
-                current_stage = "backward"
-                print(f"Menu selected. Sent backward move: {BACKWARD_CMD.strip()}")
+                current_stage = "grace"
+                grace_until = time.time() + GRACE_SECONDS
+                print(f"Menu selected. Sent backward move: {BACKWARD_CMD.strip()}. Entering {GRACE_SECONDS}s grace (no obstacle checks).")
             except SerialException as exc:
                 print(f"Failed to send backward move: {exc}")
+
+        # --- End grace period ---
+        if current_stage == "grace" and grace_until is not None and time.time() >= grace_until:
+            current_stage = "backward"
+            print("Grace period over. Resuming obstacle monitoring during backward move.")
 
         cv2.rectangle(display_frame, (cx_min, cy_min), (cx_max, cy_max), (255, 255, 0), 1)
         if obstacle_state:

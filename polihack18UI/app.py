@@ -83,13 +83,6 @@ def order():
     restaurants = Restaurant.query.all()
     return render_template('index.html', restaurants=restaurants)
 
-@app.route('/check_password', methods=['POST'])
-def check_password():
-    password = request.json.get('password')
-    if password == '1234':
-        return jsonify({'success': True, 'redirect': url_for('admin_dashboard')})
-    return jsonify({'success': False})
-
 @app.route('/menu/<restaurant_id>')
 def get_menu(restaurant_id):
     items = MenuItem.query.filter_by(restaurant_id=restaurant_id).all()
